@@ -86,7 +86,20 @@ try{
  assert.equal(records[0].Recipient,"בת");
  assert.equal(records[1].Recipient,"");
  assert.deepEqual(errors,[]);
- console.log("PASS: browser workflow and persisted history");
+ step="multiple tabs and automatic shutdown";
+ const second=await context.newPage();
+ await second.goto(base);
+ await second.locator("#mode").filter({hasText:"מחובר לשרת המקומי"}).waitFor();
+ await second.waitForTimeout(1000);
+ await second.close();
+ await page.waitForTimeout(6500);
+ assert.equal((await fetch(base+"/api/health")).status,200);
+ step="last tab closes";
+ await page.close();
+ let stopped=false;
+ for(let i=0;i<20;i++){await new Promise(r=>setTimeout(r,500));try{await fetch(base+"/api/health",{signal:AbortSignal.timeout(1000)});}catch{stopped=true;break;}}
+ assert.ok(stopped,"Server must stop after last tab closes");
+ console.log("PASS: browser workflow, persisted history and automatic shutdown");
 }catch(e){
  console.error("FAILED STEP:",step,e.stack);
  console.error("Form error:",await page.locator("#formError").textContent().catch(()=> ""));
