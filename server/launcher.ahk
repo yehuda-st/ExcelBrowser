@@ -14,7 +14,7 @@ try server.Add(baseUrl, HandleRequest)
 catch OSError as err {
     if err.Number = 183 && IsDischargeServer(baseUrl) {
         if StrLower(IniRead(config, "Server", "AutoOpenBrowser", "true")) = "true"
-            Run(baseUrl)
+            OpenBrowser(baseUrl)
         ExitApp()
     }
     try FileAppend(FormatTime(, "yyyy-MM-dd HH:mm:ss") " Startup failed: " baseUrl " " err.Message "`n", A_ScriptDir "\server.log", "UTF-8")
@@ -27,7 +27,7 @@ clients := Map()
 closeDeadline := 0
 SetTimer(CheckIdle, 1000)
 if StrLower(IniRead(config, "Server", "AutoOpenBrowser", "true")) = "true"
-    Run(baseUrl)
+    OpenBrowser(baseUrl)
 
 HandleRequest(req, rsp) {
     rsp["Cache-Control"] := "no-store"
@@ -231,4 +231,29 @@ ShutdownServer(req, rsp) {
     }
     rsp("OK")
     SetTimer(() => ExitApp(), -1000)
+}
+
+OpenBrowser(url) {
+    global config
+    mode := StrLower(IniRead(config, "Browser", "Mode", "App"))
+    if mode = "default" {
+        Run(url)
+        return
+    }
+    if mode != "app"
+        throw Error("Invalid Browser Mode: " mode)
+    exe := IniRead(config, "Browser", "Executable", "chrome.exe")
+    if exe = "chrome.exe" {
+        for candidate in [A_ProgramFiles "\Google\Chrome\Application\chrome.exe", EnvGet("ProgramFiles(x86)") "\Google\Chrome\Application\chrome.exe", EnvGet("LOCALAPPDATA") "\Google\Chrome\Application\chrome.exe"] {
+            if FileExist(candidate) {
+                exe := candidate
+                break
+            }
+        }
+    }
+    try Run('"' exe '" --app="' url '"')
+    catch as err {
+        MsgBox("Unable to open browser app: " err.Message "`nOpening default browser instead.", "Discharge server")
+        Run(url)
+    }
 }
