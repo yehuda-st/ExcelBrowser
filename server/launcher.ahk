@@ -32,6 +32,10 @@ if StrLower(IniRead(config, "Server", "AutoOpenBrowser", "true")) = "true"
 HandleRequest(req, rsp) {
     rsp["Cache-Control"] := "no-store"
     rsp["X-Content-Type-Options"] := "nosniff"
+    if req.Verb = "POST" && req.AbsPath = "/api/shutdown" {
+        ShutdownServer(req, rsp)
+        return
+    }
     if req.Verb = "POST" && req.AbsPath = "/api/close" {
         CloseClient(req, rsp)
         return
@@ -215,4 +219,16 @@ IsDischargeServer(url) {
     } catch {
         return false
     }
+}
+
+ShutdownServer(req, rsp) {
+    global baseUrl
+    if req.Headers.Get("X-Discharge-Client", "") != "1"
+        || req.Headers.Get("Origin", "") != RTrim(baseUrl, "/")
+        || req.Headers.Get("Sec-Fetch-Site", "same-origin") = "cross-site" {
+        rsp("Forbidden", 403)
+        return
+    }
+    rsp("OK")
+    SetTimer(() => ExitApp(), -1000)
 }
