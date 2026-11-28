@@ -1,5 +1,5 @@
 #Requires AutoHotkey v2.0
-#SingleInstance Ignore
+#SingleInstance Off
 #Include vendor\HttpServer.ahk
 #Include RecordStore.ahk
 
@@ -10,7 +10,17 @@ if port < 1025 || port > 65535
     throw Error("Invalid server port")
 baseUrl := "http://127.0.0.1:" port "/"
 server := HttpServer()
-server.Add(baseUrl, HandleRequest)
+try server.Add(baseUrl, HandleRequest)
+catch OSError as err {
+    if err.Number = 183 && IsDischargeServer(baseUrl) {
+        if StrLower(IniRead(config, "Server", "AutoOpenBrowser", "true")) = "true"
+            Run(baseUrl)
+        ExitApp()
+    }
+    try FileAppend(FormatTime(, "yyyy-MM-dd HH:mm:ss") " Startup failed: " baseUrl " " err.Message "`n", A_ScriptDir "\server.log", "UTF-8")
+    MsgBox("Unable to start discharge server at " baseUrl "`n" err.Message, "Discharge server", "Iconx")
+    ExitApp(1)
+}
 lastHeartbeat := A_TickCount
 seenHeartbeat := false
 clients := Map()
@@ -27,6 +37,7 @@ HandleRequest(req, rsp) {
         return
     }
     if req.Verb = "POST" && req.AbsPath = "/api/records" {
+        Critical("On")
         SaveRecord(req, rsp)
         return
     }
@@ -40,7 +51,7 @@ HandleRequest(req, rsp) {
     }
     if req.AbsPath = "/api/health" {
         rsp["Content-Type"] := "application/json"
-        rsp('{"status":"ok"}')
+        rsp('{"status":"ok","application":"ExcelBrowser"}')
         return
     }
     if req.AbsPath = "/api/patients" || req.AbsPath = "/api/records" {
@@ -163,11 +174,11 @@ Heartbeat(req, rsp) {
 
 CheckIdle() {
     global lastHeartbeat, seenHeartbeat, config, clients, closeDeadline
-    if closeDeadline && A_TickCount >= closeDeadline && clients.Count = 0
-        ExitApp()
     ; Opt-in: browsers can throttle timers while backgrounded.
     if StrLower(IniRead(config, "Server", "ExitWhenIdle", "false")) != "true"
         return
+    if closeDeadline && A_TickCount >= closeDeadline && clients.Count = 0
+        ExitApp()
     if seenHeartbeat && A_TickCount - lastHeartbeat > 300000
         ExitApp()
 }
@@ -191,4 +202,17 @@ CloseClient(req, rsp) {
             closeDeadline := A_TickCount + 5000
     }
     rsp("OK")
+}
+
+IsDischargeServer(url) {
+    try {
+        http := ComObject("WinHttp.WinHttpRequest.5.1")
+        http.SetTimeouts(1000, 1000, 1000, 1000)
+        http.SetProxy(1)
+        http.Open("GET", url "api/health", false)
+        http.Send()
+        return http.Status = 200 && InStr(http.ResponseText, '"application":"ExcelBrowser"')
+    } catch {
+        return false
+    }
 }
