@@ -38,6 +38,7 @@ jobs:
           [Server]
           Port=8765
           AutoOpenBrowser=false
+          ExitWhenIdle=true
           [Data]
           PatientsFile=ci-patients.csv
           DischargeRecordsFile=ci-records.csv
@@ -45,6 +46,15 @@ jobs:
           $ahk = Join-Path $env:ProgramFiles 'AutoHotkey\v2\AutoHotkey64.exe'
           $proc = Start-Process $ahk -ArgumentList '/ErrorStdOut', 'server/launcher.ahk' -RedirectStandardOutput logs/ahk.stdout.log -RedirectStandardError logs/ahk.stderr.log -PassThru
           try {
+            $ready = $false
+            for ($i=0; $i -lt 30; $i++) {
+              try { if ((Invoke-RestMethod http://127.0.0.1:8765/api/health).application -eq 'ExcelBrowser') { $ready=$true; break } } catch {}
+              Start-Sleep -Seconds 1
+            }
+            if (!$ready) { throw 'Server did not become ready' }
+            $second = Start-Process $ahk -ArgumentList '/ErrorStdOut', 'server/launcher.ahk' -PassThru
+            if (!$second.WaitForExit(10000)) { Stop-Process -Id $second.Id -Force; throw 'Duplicate launcher did not exit' }
+            if ($second.ExitCode -ne 0 -or $proc.HasExited) { throw 'Duplicate launcher disrupted original server' }
             node integration/browser-e2e.mjs 2>&1 | Tee-Object logs/integration.log
             $code = $LASTEXITCODE
           } finally {
