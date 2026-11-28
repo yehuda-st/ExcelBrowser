@@ -251,9 +251,34 @@ OpenBrowser(url) {
             }
         }
     }
-    try Run('"' exe '" --app="' url '"')
+    SplitPath(exe, &exeName)
+    ; Serialize window lookup and creation across concurrent launcher invocations.
+    mutex := DllCall("CreateMutexW", "Ptr", 0, "Int", 0, "Str", "Local\ExcelBrowserWindow-" RegExReplace(url, "[^a-zA-Z0-9]", "_"), "Ptr")
+    if !mutex
+        throw OSError()
+    acquired := false
+    try {
+        result := DllCall("WaitForSingleObject", "Ptr", mutex, "UInt", 20000, "UInt")
+        if result != 0 && result != 128
+            return
+        acquired := true
+        SetTitleMatchMode(3)
+        selector := "מעקב שחרורים ahk_exe " exeName
+        if hwnd := WinExist(selector) {
+            if WinGetMinMax(hwnd) = -1
+                WinRestore(hwnd)
+            WinActivate(hwnd)
+            return
+        }
+        Run('"' exe '" --app="' url '"')
+        WinWait(selector, , 12)
+    }
     catch as err {
         MsgBox("Unable to open browser app: " err.Message "`nOpening default browser instead.", "Discharge server")
         Run(url)
+    } finally {
+        if acquired
+            DllCall("ReleaseMutex", "Ptr", mutex)
+        DllCall("CloseHandle", "Ptr", mutex)
     }
 }
