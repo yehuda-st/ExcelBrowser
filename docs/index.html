@@ -251,12 +251,13 @@ async function connectLocal(){
 }
 $("connect").addEventListener("click",connectLocal);
 render();
+const tabId=localMode?crypto.randomUUID():null;
 let heartbeatRunning=false;
 async function checkHeartbeat(){
  if(!localMode||heartbeatRunning)return;
  heartbeatRunning=true;
  try{
-  const response=await fetch("/api/heartbeat",{cache:"no-store",headers:{"X-Discharge-Client":"1"},signal:AbortSignal.timeout(5000)});
+  const response=await fetch("/api/heartbeat",{cache:"no-store",headers:{"X-Discharge-Client":"1","X-Discharge-Tab":tabId},signal:AbortSignal.timeout(5000)});
   if(!response.ok)throw Error("Heartbeat failed");
   if(!serverConnected&&!busy&&!$("editor").open&&!$("connect").disabled)await connectLocal();
  }catch{
@@ -269,7 +270,12 @@ async function checkHeartbeat(){
 }
 if(localMode){
  connectLocal();
+ checkHeartbeat();
  setInterval(checkHeartbeat,10000);
+ window.addEventListener("pageshow",checkHeartbeat);
+ window.addEventListener("pagehide",()=>{
+  fetch("/api/close",{method:"POST",keepalive:true,headers:{"X-Discharge-Client":"1","X-Discharge-Tab":tabId}}).catch(()=>{});
+ });
  document.addEventListener("visibilitychange",()=>{if(!document.hidden)checkHeartbeat()});
  window.addEventListener("online",checkHeartbeat);
 }
