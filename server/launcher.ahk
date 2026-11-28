@@ -5,7 +5,7 @@
 
 Persistent()
 config := A_ScriptDir "\config.ini"
-port := Integer(IniRead(config, "Server", "Port", "8765"))
+port := Integer(IniRead(config, "Server", "Port", "8766"))
 if port < 1025 || port > 65535
     throw Error("Invalid server port")
 baseUrl := "http://127.0.0.1:" port "/"
