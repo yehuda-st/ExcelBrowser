@@ -13,13 +13,19 @@ server := HttpServer()
 server.Add(baseUrl, HandleRequest)
 lastHeartbeat := A_TickCount
 seenHeartbeat := false
-SetTimer(CheckIdle, 5000)
+clients := Map()
+closeDeadline := 0
+SetTimer(CheckIdle, 1000)
 if StrLower(IniRead(config, "Server", "AutoOpenBrowser", "true")) = "true"
     Run(baseUrl)
 
 HandleRequest(req, rsp) {
     rsp["Cache-Control"] := "no-store"
     rsp["X-Content-Type-Options"] := "nosniff"
+    if req.Verb = "POST" && req.AbsPath = "/api/close" {
+        CloseClient(req, rsp)
+        return
+    }
     if req.Verb = "POST" && req.AbsPath = "/api/records" {
         SaveRecord(req, rsp)
         return
@@ -137,12 +143,17 @@ SaveRecord(req, rsp) {
 }
 
 Heartbeat(req, rsp) {
-    global lastHeartbeat, seenHeartbeat, baseUrl
+    global lastHeartbeat, seenHeartbeat, baseUrl, clients, closeDeadline
     if req.Headers.Get("X-Discharge-Client", "") != "1"
         || req.Headers.Get("Sec-Fetch-Site", "same-origin") = "cross-site"
         || (req.Headers.Has("Origin") && req.Headers["Origin"] != RTrim(baseUrl, "/")) {
         rsp("Forbidden", 403)
         return
+    }
+    id := req.Headers.Get("X-Discharge-Tab", "")
+    if RegExMatch(id, "^[a-f0-9-]{36}$") {
+        clients[id] := A_TickCount
+        closeDeadline := 0
     }
     lastHeartbeat := A_TickCount
     seenHeartbeat := true
@@ -151,10 +162,33 @@ Heartbeat(req, rsp) {
 }
 
 CheckIdle() {
-    global lastHeartbeat, seenHeartbeat, config
+    global lastHeartbeat, seenHeartbeat, config, clients, closeDeadline
+    if closeDeadline && A_TickCount >= closeDeadline && clients.Count = 0
+        ExitApp()
     ; Opt-in: browsers can throttle timers while backgrounded.
     if StrLower(IniRead(config, "Server", "ExitWhenIdle", "false")) != "true"
         return
     if seenHeartbeat && A_TickCount - lastHeartbeat > 300000
         ExitApp()
+}
+
+CloseClient(req, rsp) {
+    global clients, closeDeadline, baseUrl, config
+    if req.Headers.Get("X-Discharge-Client", "") != "1"
+        || req.Headers.Get("Origin", "") != RTrim(baseUrl, "/")
+        || req.Headers.Get("Sec-Fetch-Site", "same-origin") = "cross-site" {
+        rsp("Forbidden", 403)
+        return
+    }
+    id := req.Headers.Get("X-Discharge-Tab", "")
+    if !RegExMatch(id, "^[a-f0-9-]{36}$") {
+        rsp("Invalid tab", 400)
+        return
+    }
+    if clients.Has(id) {
+        clients.Delete(id)
+        if clients.Count = 0 && StrLower(IniRead(config, "Server", "ExitWhenIdle", "false")) = "true"
+            closeDeadline := A_TickCount + 5000
+    }
+    rsp("OK")
 }
