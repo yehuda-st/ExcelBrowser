@@ -262,9 +262,13 @@ OpenBrowser(url) {
         if result != 0 && result != 128
             return
         acquired := true
-        SetTitleMatchMode(3)
+        SetTitleMatchMode(2)
         selector := "מעקב שחרורים ahk_exe " exeName
-        if hwnd := WinExist(selector) {
+        hwnd := WinExist(selector)
+        if !hwnd
+            hwnd := WinExist("לוח שחרורים מתוכנן ahk_exe " exeName)
+        try FileAppend(FormatTime(, "yyyy-MM-dd HH:mm:ss") " Window lookup: " hwnd " (" exeName ")`n", A_ScriptDir "\server.log", "UTF-8")
+        if hwnd {
             if WinGetMinMax(hwnd) = -1
                 WinRestore(hwnd)
             WinActivate(hwnd)
