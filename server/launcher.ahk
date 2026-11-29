@@ -21,6 +21,7 @@ catch OSError as err {
     MsgBox("Unable to start discharge server at " baseUrl "`n" err.Message, "Discharge server", "Iconx")
     ExitApp(1)
 }
+LogDiagnostic("startup", "OK", "port=" port)
 lastHeartbeat := A_TickCount
 seenHeartbeat := false
 clients := Map()
@@ -90,28 +91,33 @@ ServeCsv(req, rsp) {
     }
     key := req.AbsPath = "/api/patients" ? "PatientsFile" : "DischargeRecordsFile"
     try {
-        file := IniRead(config, "Data", key, "")
+        file := Trim(IniRead(config, "Data", key, ""), " `t" Chr(34))
         if file = "" {
+            LogDiagnostic("data-read", "NOT_CONFIGURED", key)
             rsp("Data file not configured", 503)
             return
         }
         if !RegExMatch(file, "i)^(?:[A-Z]:\\|\\\\)")
             file := A_ScriptDir "\" file
         if !FileExist(file) {
+            LogDiagnostic("data-read", "FILE_NOT_FOUND", key " drive=" SubStr(file, 1, 2))
             rsp("Data file unavailable", 503)
             return
         }
         stamp := FileGetTime(file, "M")
         csv := FileRead(file, "UTF-8")
         if stamp != FileGetTime(file, "M") {
+            LogDiagnostic("data-read", "FILE_CHANGED", key)
             rsp("Data file changed during read", 503)
             return
         }
         if key = "PatientsFile"
             rsp["X-Census-Date"] := FormatTime(stamp, "yyyy-MM-dd")
         rsp["Content-Type"] := "text/csv"
+        LogDiagnostic("data-read", "OK", key " bytes=" (StrPut(csv, "UTF-8") - 1))
         rsp(csv)
-    } catch {
+    } catch as err {
+        LogDiagnostic("data-read", "READ_ERROR", key " type=" Type(err) " line=" err.Line)
         rsp("Unable to read data file", 503)
     }
 }
@@ -284,5 +290,15 @@ OpenBrowser(url) {
         if acquired
             DllCall("ReleaseMutex", "Ptr", mutex)
         DllCall("CloseHandle", "Ptr", mutex)
+    }
+}
+
+LogDiagnostic(stage, code, detail := "") {
+    try {
+        path := A_ScriptDir "\server.log"
+        if FileExist(path) && FileGetSize(path) > 1048576 {
+            try FileMove(path, path ".old", 1)
+        }
+        FileAppend(FormatTime(, "yyyy-MM-dd HH:mm:ss") " " stage " " code " " detail "`n", path, "UTF-8")
     }
 }
