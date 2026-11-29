@@ -19,10 +19,29 @@ export function createHttpClient(fetcher=globalThis.fetch){
   return result;
  }
  async function request(path,options={}){return (await response(path,options)).text();}
- return {request,async load(){
-  const [patients,records]=await Promise.all([response("patients"),request("records")]);
+ let temporary=null;
+ function metadata(r){return {name:decodeURIComponent(r.headers?.get("X-File-Name")||""),modified:r.headers?.get("X-File-Modified")||""};}
+ async function build(patients,records,meta){
   let normalized;
-  try { normalized=normalizeCensus(await patients.text(),patients.headers?.get("X-Census-Date")); } catch(e) { throw Object.assign(Error("Patient census parsing failed"),{stage:"normalize-census",code:"CSV_PARSE"}); }
-  try { return loadCsvStore(normalized,records); } catch(e) { throw Object.assign(Error("CSV store validation failed"),{stage:"validate-store",code:"CSV_VALIDATION"}); }
+  try { normalized=normalizeCensus(patients,meta.modified?.slice(0,10)); } catch(e) { throw Object.assign(Error("Patient census parsing failed"),{stage:"normalize-census",code:"CSV_PARSE"}); }
+  try { const store=loadCsvStore(normalized,records);store.fileMetadata=meta;return store; } catch(e) { throw Object.assign(Error("CSV store validation failed"),{stage:"validate-store",code:"CSV_VALIDATION"}); }
+ }
+ async function load(){
+  const records=await response("records");
+  const recordText=await records.text();
+  if(temporary)return build(temporary.csv,recordText,{...temporary.meta,records:metadata(records)});
+  const patients=await response("patients");
+  return build(await patients.text(),recordText,{...metadata(patients),modified:metadata(patients).modified||patients.headers?.get("X-Census-Date"),records:metadata(records)});
+ }
+ return {request,load,clearTemporary(){temporary=null;},async importCensus(file,persist){
+  const id=crypto.randomUUID(),ext=file.name.split(".").at(-1).toLowerCase();
+  const headers={"X-Import-ID":id,"X-Import-Extension":ext,"Content-Type":"application/octet-stream"};
+  const csv=await request("import",{method:"POST",headers,body:await file.arrayBuffer()});
+  const records=await response("records");
+  const meta={name:file.name,modified:new Date(file.lastModified).toISOString(),temporary:!persist,records:metadata(records)};
+  const candidate=await build(csv,await records.text(),meta);
+  await request("import-commit",{method:"POST",headers:{"X-Import-ID":id,"X-Import-Persist":persist?"1":"0"}});
+  temporary=persist?null:{csv,meta};
+  return persist?load():candidate;
  }};
 }
