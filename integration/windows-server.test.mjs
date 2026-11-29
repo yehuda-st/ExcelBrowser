@@ -1,6 +1,7 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {readFile} from "node:fs/promises";
+import {randomUUID} from "node:crypto";
+import {readFile,stat} from "node:fs/promises";
 import {parseCsv} from "../docs/src/transport/csv.js";
 const base="http://127.0.0.1:8765";
 const headers={"X-Discharge-Client":"1",Origin:base};
@@ -22,10 +23,13 @@ test("Windows AHK server end to end",async t=>{
   assert.equal((await get("/api/heartbeat")).status,200);
  });
  await t.test("append, Hebrew and multiline CSV round trip",async()=>{
+  const before=await readFile("server/ci-records.csv");
   const response=await post(row,null);
   assert.equal(response.status,201,await response.text());
   const records=parseCsv(await (await get("/api/records")).text());
   assert.equal(records.length,1);
+  const after=await readFile("server/ci-records.csv");
+  assert.deepEqual(after.subarray(0,before.length),before,"Existing bytes must remain unchanged");
   assert.equal(records[0].Remarks,row.Remarks);
   assert.equal(records[0].PatientID,row.PatientID);
  });
@@ -40,5 +44,17 @@ test("Windows AHK server end to end",async t=>{
   assert.equal(records.length,2);
   assert.equal(records[0].RecordID,row.RecordID);
   assert.deepEqual(parseCsv(await readFile("server/ci-records.csv","utf8")),records);
+ });
+ await t.test("fixed census replacement preserves original timestamp",async()=>{
+  const original=await readFile("server/ci-patients.csv","utf8");
+  const id=randomUUID();
+  const upload=await fetch(base+"/api/import",{method:"POST",headers:{...headers,"X-Import-ID":id,"X-Import-Extension":"csv","Content-Type":"application/octet-stream"},body:original});
+  assert.equal(upload.status,200,await upload.clone().text());
+  const commit=await fetch(base+"/api/import-commit",{method:"POST",headers:{...headers,"X-Import-ID":id,"X-Import-Persist":"1","X-Import-Modified":"20261128063000"}});
+  assert.equal(commit.status,200,await commit.text());
+  const response=await get("/api/patients");
+  assert.equal(response.headers.get("X-File-Modified"),"2026-11-28 06:30:00");
+  assert.deepEqual(parseCsv(await response.text()),parseCsv(original));
+  assert.equal((await stat("server/ci-patients.csv")).mtime.getDate(),28);
  });
 });
