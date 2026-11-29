@@ -67,10 +67,11 @@ jobs:
           [Server]
           Port=8765
           AutoOpenBrowser=false
-          [Data]
+          [Data.test]
           PatientsFile=ci-patients.csv
           DischargeRecordsFile=ci-records.csv
           '@ | Set-Content server/config.ini
+          "[Profile]`nActive=test" | Set-Content server/profile.ini
           $ahk = Join-Path $env:ProgramFiles 'AutoHotkey\v2\AutoHotkey64.exe'
           $proc = Start-Process $ahk -ArgumentList '/ErrorStdOut', 'server/launcher.ahk' -RedirectStandardOutput logs/ahk.stdout.log -RedirectStandardError logs/ahk.stderr.log -PassThru
           try {
