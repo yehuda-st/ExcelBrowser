@@ -11,9 +11,9 @@ dialog#editor{display:none;flex-direction:column;overflow:hidden;height:min(92vh
 input[type="text"],textarea{direction:rtl;text-align:right}#dischargeDate,#noticeDate{direction:ltr;text-align:right}\n</style>
 </head>
 <body>
-<header><h1>מעקב תאריכי שחרור והודעות למשפחות</h1><small id="mode">לחץ ׳רענן נתונים׳ להתחברות</small></header>
+<header><h1>מעקב תאריכי שחרור והודעות למשפחות</h1><small id="mode">לחץ ׳רענן נתונים׳ להתחברות</small><div id="fileMetadata" style="font-size:0.85rem"></div></header>
 <main class="wrap">
- <div class="toolbar"><input id="search" type="search" placeholder="חיפוש לפי שם, חדר או תעודת זהות" aria-label="חיפוש מטופל"><span class="pill" id="count"></span><button class="btn secondary" id="connect">רענן נתונים</button><button class="btn secondary" id="shutdown" type="button" hidden>סגור אפליקציה</button><button class="btn secondary" id="printSchedule" type="button">הדפס לוח שחרורים</button><button class="btn secondary" id="diagnostics" type="button">העתק אבחון</button></div>
+ <div class="toolbar"><input id="search" type="search" placeholder="חיפוש לפי שם, חדר או תעודת זהות" aria-label="חיפוש מטופל"><span class="pill" id="count"></span><button class="btn secondary" id="importPatients" hidden>פתח רשימת מטופלים</button><input id="patientFile" type="file" accept=".csv,.xlsx,.xls" hidden><button class="btn secondary" id="connect">רענן נתונים</button><button class="btn secondary" id="shutdown" type="button" hidden>סגור אפליקציה</button><button class="btn secondary" id="printSchedule" type="button">הדפס לוח שחרורים</button><button class="btn secondary" id="diagnostics" type="button">העתק אבחון</button></div>
  <div class="views"><button class="btn secondary" id="tableView" aria-pressed="true" type="button">טבלת מטופלים</button><button class="btn secondary" id="daysView" aria-pressed="false" type="button">שחרורים לפי יום</button><select class="sort-select" id="sortOrder" aria-label="סדר מיון"><option value="room">חדר + שם (א–ב)</option><option value="name">שם (א–ב)</option><option value="discharge">תאריך שחרור (מוקדם למאוחר) + שם</option></select></div>
  <div class="panel" id="tablePanel"><table><thead><tr><th>חדר</th><th>מטופל</th><th>תאריך שחרור מתוכנן</th><th>נמסר ל</th><th>הערה</th><th>תיעוד אחרון</th></tr></thead><tbody id="patients"></tbody></table><div id="empty" class="empty" hidden>אין מטופלים להצגה</div></div>
  <div id="daysPanel" hidden><div class="daily-layout"><aside class="panel daily-sidebar"><h3>רשימת מטופלים</h3><div id="dailyPatients"></div></aside><section class="panel daily-schedule"><table class="schedule-table"><thead><tr><th class="weekday">יום</th><th class="date">תאריך</th><th>מטופלים</th></tr></thead><tbody id="dailyRows"></tbody></table></section></div></div>
@@ -101,6 +101,8 @@ function renderDays(active){
 }
 
 function render(){
+ const meta=store.fileMetadata;
+ $("fileMetadata").textContent=meta?`רשימת מטופלים: ${meta.name||"—"} | ${meta.modified||"—"}${meta.temporary?" (זמנית)":""} | עדכון לוח שחרורים: ${meta.records?.modified||"—"}`:"";
  const q=$("search").value.trim().toLowerCase(),body=$("patients");body.replaceChildren();
  const active=sortAdmissions(store.admissions.filter(a=>a.active));
  const visible=active.filter(a=>[a.name,a.room,a.patientId].some(s=>s.toLowerCase().includes(q)));
@@ -243,7 +245,7 @@ async function connectLocal(){
  b.disabled=true;serverConnected=false;
  try{
   const {createLocalDataAdapter}=await import("./src/transport/local-data-adapter.js");
-  const adapter=createLocalDataAdapter();
+  const adapter=dischargeDataAdapter||createLocalDataAdapter();
   store=await adapter.load(step=>{$("mode").textContent="טוען מהשרת: "+step});
   dischargeDataAdapter=adapter;serverConnected=true;
   $("mode").textContent="מחובר לשרת המקומי";
@@ -275,6 +277,16 @@ async function checkHeartbeat(){
  }finally{heartbeatRunning=false;}
 }
 if(localMode){
+ $("importPatients").hidden=false;
+ $("importPatients").onclick=()=>{if(!busy&& !$("editor").open)$("patientFile").click();};
+ $("patientFile").onchange=async()=>{
+  const file=$("patientFile").files[0];$("patientFile").value="";if(!file||busy)return;
+  const persist=confirm("לשמור עותק בתיקיית רשימות המטופלים? אישור = שמירה, ביטול = טעינה זמנית.");
+  busy=true;$("connect").disabled=true;$("importPatients").disabled=true;
+  try{const {createLocalDataAdapter}=await import("./src/transport/local-data-adapter.js");const adapter=dischargeDataAdapter||createLocalDataAdapter();store=await adapter.importCensus(file,persist);dischargeDataAdapter=adapter;serverConnected=true;$("mode").textContent="מחובר לשרת המקומי";render();}
+  catch(err){recordFailure("import-failed",err,"import");alert("טעינת הרשימה נכשלה: "+err.message);}
+  finally{busy=false;$("connect").disabled=false;$("importPatients").disabled=false;}
+ };
  $("shutdown").hidden=false;
  $("shutdown").addEventListener("click",async()=>{
   if(busy||$("editor").open)return;
