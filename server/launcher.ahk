@@ -5,6 +5,13 @@
 
 Persistent()
 config := A_ScriptDir "\config.ini"
+activeProfile := StrLower(ReadUtf8Ini(A_ScriptDir "\profile.ini", "Profile", "Active", ""))
+if !RegExMatch(activeProfile, "^[a-z0-9_-]+$") || ReadUtf8Ini(config, "Data." activeProfile, "PatientsFile", "") = "" || ReadUtf8Ini(config, "Data." activeProfile, "DischargeRecordsFile", "") = "" {
+    LogDiagnostic("startup", "INVALID_PROFILE", "Configure server/profile.ini with a valid [Profile] Active value")
+    FileAppend("Missing or invalid data profile; configure server/profile.ini.`n", "**")
+    ExitApp(2)
+}
+dataSection := "Data." activeProfile
 port := Integer(ReadUtf8Ini(config, "Server", "Port", "8766"))
 if port < 1025 || port > 65535
     throw Error("Invalid server port")
@@ -21,7 +28,7 @@ catch OSError as err {
     MsgBox("Unable to start discharge server at " baseUrl "`n" err.Message, "Discharge server", "Iconx")
     ExitApp(1)
 }
-LogDiagnostic("startup", "OK", "port=" port)
+LogDiagnostic("startup", "OK", "port=" port " profile=" activeProfile)
 lastHeartbeat := A_TickCount
 seenHeartbeat := false
 clients := Map()
@@ -93,7 +100,7 @@ HandleRequest(req, rsp) {
 }
 
 ServeCsv(req, rsp) {
-    global config, baseUrl
+    global config, baseUrl, dataSection
     ; Require the application client header and reject cross-origin requests.
     if req.Headers.Get("X-Discharge-Client", "") != "1"
         || (req.Headers.Has("Origin") && req.Headers["Origin"] != RTrim(baseUrl, "/"))
@@ -103,7 +110,7 @@ ServeCsv(req, rsp) {
     }
     key := req.AbsPath = "/api/patients" ? "PatientsFile" : "DischargeRecordsFile"
     try {
-        file := Trim(ReadUtf8Ini(config, "Data", key, ""), " `t" Chr(34))
+        file := Trim(ReadUtf8Ini(config, dataSection, key, ""), " `t" Chr(34))
         if file = "" {
             LogDiagnostic("data-read", "NOT_CONFIGURED", key)
             rsp("Data file not configured", 503)
@@ -142,7 +149,7 @@ ServeCsv(req, rsp) {
 }
 
 SaveRecord(req, rsp) {
-    global config, baseUrl
+    global config, baseUrl, dataSection
     if req.Headers.Get("X-Discharge-Client", "") != "1"
         || req.Headers.Get("Origin", "") != RTrim(baseUrl, "/")
         || req.Headers.Get("Sec-Fetch-Site", "same-origin") = "cross-site" {
@@ -163,7 +170,7 @@ SaveRecord(req, rsp) {
             rsp("Invalid JSON", 400)
             return
         }
-        file := ReadUtf8Ini(config, "Data", "DischargeRecordsFile", "")
+        file := ReadUtf8Ini(config, dataSection, "DischargeRecordsFile", "")
         if file = "" {
             rsp("Data file not configured", 503)
             return
@@ -259,7 +266,7 @@ ShutdownServer(req, rsp) {
 }
 
 OpenBrowser(url) {
-    global config
+    global config, dataSection
     mode := StrLower(ReadUtf8Ini(config, "Browser", "Mode", "App"))
     if mode = "default" {
         Run(url)
@@ -457,7 +464,7 @@ CommitCensus(req, rsp) {
     file := imports[id]
     try {
         if req.Headers.Get("X-Import-Persist", "") = "1" {
-            dest := ReadUtf8Ini(config, "Data", "PatientsFile", "")
+            dest := ReadUtf8Ini(config, dataSection, "PatientsFile", "")
             if dest = ""
                 throw Error("PatientsFile not configured")
             if !RegExMatch(dest, "i)^(?:[A-Z]:\\|\\\\)")
