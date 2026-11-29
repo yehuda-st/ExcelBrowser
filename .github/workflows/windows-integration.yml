@@ -26,6 +26,38 @@ jobs:
           New-Item -ItemType Directory -Force logs | Out-Null
           Copy-Item integration/fixtures/patients.csv server/ci-patients.csv
           Copy-Item integration/fixtures/discharge-records.csv server/ci-records.csv
+          # Explicit deny applies even to the runner's elevated token for ordinary file I/O.
+          $identity = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
+          $record = (Resolve-Path server/ci-records.csv).Path
+          $acl = Get-Acl $record
+          $originalAcl = Get-Acl $record
+          $deny = [System.Security.AccessControl.FileSystemRights]::WriteData -bor [System.Security.AccessControl.FileSystemRights]::Delete
+          $acl.AddAccessRule([System.Security.AccessControl.FileSystemAccessRule]::new($identity,$deny,'Deny'))
+          Set-Acl $record $acl
+          try {
+            $probe = [System.IO.File]::Open($record,'Open','Write','ReadWrite')
+            $probe.Dispose()
+            throw 'ACL probe failed: overwrite handle allowed'
+          } catch [System.UnauthorizedAccessException] {
+            Write-Host 'Overwrite handle correctly denied'
+          }
+          # Test DELETE access without deleting the fixture.
+          Add-Type @"
+          using System;
+          using System.Runtime.InteropServices;
+          public static class AclProbe {
+            [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
+            public static extern IntPtr CreateFileW(string p, uint a, uint s, IntPtr sa, uint d, uint f, IntPtr t);
+            [DllImport("kernel32.dll")] public static extern bool CloseHandle(IntPtr h);
+          }
+          "@
+          $h = [AclProbe]::CreateFileW($record,0x10000,7,[IntPtr]::Zero,3,128,[IntPtr]::Zero)
+          if ($h -ne [IntPtr]::new(-1)) {
+            [AclProbe]::CloseHandle($h) | Out-Null
+            throw 'ACL probe failed: DELETE handle allowed'
+          }
+          if ([Runtime.InteropServices.Marshal]::GetLastWin32Error() -ne 5) { throw 'Unexpected DELETE probe error' }
+          Write-Host 'DELETE handle correctly denied'
           @'
           [Server]
           Port=8765
@@ -41,6 +73,7 @@ jobs:
             $code = $LASTEXITCODE
           } finally {
             if (!$proc.HasExited) { Stop-Process -Id $proc.Id -Force }
+            Set-Acl $record $originalAcl
           }
           exit $code
       - name: Upload diagnostic logs
