@@ -99,6 +99,8 @@ ServeCsv(req, rsp) {
         }
         if !RegExMatch(file, "i)^(?:[A-Z]:\\|\\\\)")
             file := A_ScriptDir "\" file
+        if key = "PatientsFile" && DirExist(file)
+            file := LatestCensus(file)
         if !FileExist(file) {
             SplitPath(file, , &parent)
             root := RegExMatch(file, "i)^[A-Z]:") ? SubStr(file, 1, 3) : ""
@@ -107,7 +109,7 @@ ServeCsv(req, rsp) {
             return
         }
         stamp := FileGetTime(file, "M")
-        csv := FileRead(file, "UTF-8")
+        csv := key = "PatientsFile" ? ReadCensus(file) : FileRead(file, "UTF-8")
         if stamp != FileGetTime(file, "M") {
             LogDiagnostic("data-read", "FILE_CHANGED", key)
             rsp("Data file changed during read", 503)
@@ -115,6 +117,9 @@ ServeCsv(req, rsp) {
         }
         if key = "PatientsFile"
             rsp["X-Census-Date"] := FormatTime(stamp, "yyyy-MM-dd")
+        rsp["X-File-Modified"] := FormatTime(stamp, "yyyy-MM-dd HH:mm:ss")
+        SplitPath(file, &fileName)
+        rsp["X-File-Name"] := EncodeHeader(fileName)
         rsp["Content-Type"] := "text/csv"
         LogDiagnostic("data-read", "OK", key " bytes=" (StrPut(csv, "UTF-8") - 1))
         rsp(csv)
@@ -328,4 +333,60 @@ ReadUtf8Ini(path, section, key, fallback := "") {
         return value
     }
     return fallback
+}
+
+LatestCensus(folder) {
+    best := "", stamp := ""
+    Loop Files folder "\*", "F" {
+        if SubStr(A_LoopFileName, 1, 2) = "~$" || !RegExMatch(A_LoopFileName, "i)\.(csv|xlsx|xls)$")
+            continue
+        if A_LoopFileTimeModified > stamp || (A_LoopFileTimeModified = stamp && A_LoopFileFullPath > best)
+            best := A_LoopFileFullPath, stamp := A_LoopFileTimeModified
+    }
+    if best = ""
+        throw Error("No supported census files")
+    return best
+}
+
+ReadCensus(file) {
+    if RegExMatch(file, "i)\.csv$")
+        return FileRead(file, "UTF-8")
+    if !RegExMatch(file, "i)\.xlsx?$")
+        throw Error("Unsupported census format")
+    excel := ComObject("Excel.Application")
+    book := ""
+    try {
+        excel.DisplayAlerts := false
+        excel.AutomationSecurity := 3
+        excel.EnableEvents := false
+        book := excel.Workbooks.Open(file, 0, true)
+        sheet := book.Worksheets(1)
+        used := sheet.UsedRange
+        if used.Rows.Count > 10000 || used.Columns.Count > 200
+            throw Error("Census sheet too large")
+        csv := ""
+        Loop used.Rows.Count {
+            row := A_Index, line := ""
+            Loop used.Columns.Count {
+                cell := used.Cells(row, A_Index)
+                value := cell.Text
+                line .= (A_Index = 1 ? "" : ",") Chr(34) StrReplace(value, Chr(34), Chr(34) Chr(34)) Chr(34)
+            }
+            csv .= line "`r`n"
+        }
+        return csv
+    } finally {
+        if IsObject(book)
+            try book.Close(false)
+        excel.Quit()
+    }
+}
+
+EncodeHeader(value) {
+    buf := Buffer(StrPut(value, "UTF-8"))
+    StrPut(value, buf, "UTF-8")
+    out := ""
+    Loop buf.Size - 1
+        out .= Format("%{:02X}", NumGet(buf, A_Index - 1, "UChar"))
+    return out
 }
