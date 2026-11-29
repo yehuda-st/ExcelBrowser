@@ -460,8 +460,12 @@ CommitCensus(req, rsp) {
             folder := ReadUtf8Ini(config, "Data", "PatientsFile", "")
             if !RegExMatch(folder, "i)^(?:[A-Z]:\\|\\\\)")
                 folder := A_ScriptDir "\" folder
+            if !DirExist(folder) {
+                SplitPath(folder, , &parent)
+                folder := parent
+            }
             if !DirExist(folder)
-                throw Error("Persistence requires a census folder")
+                throw Error("Destination folder does not exist")
             SplitPath(file, , , &ext)
             dest := folder "\pat_list_" FormatTime(, "yyyyMMdd_HHmmss") "_" id "." ext
             staged := folder "\." id ".tmp"
@@ -477,7 +481,8 @@ CommitCensus(req, rsp) {
         rsp("OK")
     } catch as err {
         LogDiagnostic("import", "SAVE_ERROR", "type=" Type(err) " line=" err.Line)
-        rsp("Import save failed - configure a census folder", 503)
+        detail := err is OSError ? (err.Number = 5 ? "Access denied" : "Windows error " err.Number) : err.Message
+        rsp("Import save failed: " detail, 503)
     } finally {
         try FileDelete(file)
         imports.Delete(id)
