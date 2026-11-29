@@ -5,7 +5,7 @@
 
 Persistent()
 config := A_ScriptDir "\config.ini"
-port := Integer(IniRead(config, "Server", "Port", "8766"))
+port := Integer(ReadUtf8Ini(config, "Server", "Port", "8766"))
 if port < 1025 || port > 65535
     throw Error("Invalid server port")
 baseUrl := "http://127.0.0.1:" port "/"
@@ -13,7 +13,7 @@ server := HttpServer()
 try server.Add(baseUrl, HandleRequest)
 catch OSError as err {
     if err.Number = 183 && IsDischargeServer(baseUrl) {
-        if StrLower(IniRead(config, "Server", "AutoOpenBrowser", "true")) = "true"
+        if StrLower(ReadUtf8Ini(config, "Server", "AutoOpenBrowser", "true")) = "true"
             OpenBrowser(baseUrl)
         ExitApp()
     }
@@ -27,7 +27,7 @@ seenHeartbeat := false
 clients := Map()
 closeDeadline := 0
 SetTimer(CheckIdle, 1000)
-if StrLower(IniRead(config, "Server", "AutoOpenBrowser", "true")) = "true"
+if StrLower(ReadUtf8Ini(config, "Server", "AutoOpenBrowser", "true")) = "true"
     OpenBrowser(baseUrl)
 
 HandleRequest(req, rsp) {
@@ -91,7 +91,7 @@ ServeCsv(req, rsp) {
     }
     key := req.AbsPath = "/api/patients" ? "PatientsFile" : "DischargeRecordsFile"
     try {
-        file := Trim(IniRead(config, "Data", key, ""), " `t" Chr(34))
+        file := Trim(ReadUtf8Ini(config, "Data", key, ""), " `t" Chr(34))
         if file = "" {
             LogDiagnostic("data-read", "NOT_CONFIGURED", key)
             rsp("Data file not configured", 503)
@@ -100,7 +100,9 @@ ServeCsv(req, rsp) {
         if !RegExMatch(file, "i)^(?:[A-Z]:\\|\\\\)")
             file := A_ScriptDir "\" file
         if !FileExist(file) {
-            LogDiagnostic("data-read", "FILE_NOT_FOUND", key " drive=" SubStr(file, 1, 2))
+            SplitPath(file, , &parent)
+            root := RegExMatch(file, "i)^[A-Z]:") ? SubStr(file, 1, 3) : ""
+            LogDiagnostic("data-read", "FILE_NOT_FOUND", key " path=" file " parentExists=" (DirExist(parent) ? "yes" : "no") " driveExists=" (root = "" ? "n/a" : (DirExist(root) ? "yes" : "no")))
             rsp("Data file unavailable", 503)
             return
         }
@@ -144,7 +146,7 @@ SaveRecord(req, rsp) {
             rsp("Invalid JSON", 400)
             return
         }
-        file := IniRead(config, "Data", "DischargeRecordsFile", "")
+        file := ReadUtf8Ini(config, "Data", "DischargeRecordsFile", "")
         if file = "" {
             rsp("Data file not configured", 503)
             return
@@ -185,7 +187,7 @@ Heartbeat(req, rsp) {
 CheckIdle() {
     global lastHeartbeat, seenHeartbeat, config, clients, closeDeadline
     ; Opt-in: browsers can throttle timers while backgrounded.
-    if StrLower(IniRead(config, "Server", "ExitWhenIdle", "false")) != "true"
+    if StrLower(ReadUtf8Ini(config, "Server", "ExitWhenIdle", "false")) != "true"
         return
     if closeDeadline && A_TickCount >= closeDeadline && clients.Count = 0
         ExitApp()
@@ -208,7 +210,7 @@ CloseClient(req, rsp) {
     }
     if clients.Has(id) {
         clients.Delete(id)
-        if clients.Count = 0 && StrLower(IniRead(config, "Server", "ExitWhenIdle", "false")) = "true"
+        if clients.Count = 0 && StrLower(ReadUtf8Ini(config, "Server", "ExitWhenIdle", "false")) = "true"
             closeDeadline := A_TickCount + 5000
     }
     rsp("OK")
@@ -241,14 +243,14 @@ ShutdownServer(req, rsp) {
 
 OpenBrowser(url) {
     global config
-    mode := StrLower(IniRead(config, "Browser", "Mode", "App"))
+    mode := StrLower(ReadUtf8Ini(config, "Browser", "Mode", "App"))
     if mode = "default" {
         Run(url)
         return
     }
     if mode != "app"
         throw Error("Invalid Browser Mode: " mode)
-    exe := IniRead(config, "Browser", "Executable", "chrome.exe")
+    exe := ReadUtf8Ini(config, "Browser", "Executable", "chrome.exe")
     if exe = "chrome.exe" {
         for candidate in [A_ProgramFiles "\Google\Chrome\Application\chrome.exe", EnvGet("ProgramFiles(x86)") "\Google\Chrome\Application\chrome.exe", EnvGet("LOCALAPPDATA") "\Google\Chrome\Application\chrome.exe"] {
             if FileExist(candidate) {
@@ -301,4 +303,29 @@ LogDiagnostic(stage, code, detail := "") {
         }
         FileAppend(FormatTime(, "yyyy-MM-dd HH:mm:ss") " " stage " " code " " detail "`n", path, "UTF-8")
     }
+}
+
+ReadUtf8Ini(path, section, key, fallback := "") {
+    if !FileExist(path)
+        return fallback
+    active := ""
+    for raw in StrSplit(FileRead(path, "UTF-8"), "`n", "`r") {
+        line := Trim(raw, " `t" Chr(0xFEFF))
+        if line = "" || SubStr(line, 1, 1) = ";" || SubStr(line, 1, 1) = "#"
+            continue
+        if RegExMatch(line, "^\[([^\]]+)\]$", &m) {
+            active := Trim(m[1])
+            continue
+        }
+        if StrLower(active) != StrLower(section)
+            continue
+        pos := InStr(line, "=")
+        if !pos || StrLower(Trim(SubStr(line, 1, pos - 1))) != StrLower(key)
+            continue
+        value := Trim(SubStr(line, pos + 1))
+        if StrLen(value) >= 2 && SubStr(value, 1, 1) = Chr(34) && SubStr(value, -1) = Chr(34)
+            value := SubStr(value, 2, StrLen(value) - 2)
+        return value
+    }
+    return fallback
 }
