@@ -21,6 +21,16 @@ try{
  await page.goto(base);
  await row().waitFor();
  assert.equal(await page.locator("#patients tr").count(),2);
+ step="XLSX import without Excel COM";
+ const xlsx=await readFile("server/ci-patients.xlsx");
+ const imported=await page.evaluate(async bytes=>{
+  const {createHttpClient}=await import("/src/transport/http-client.js");
+  const client=createHttpClient();
+  await client.importCensus(new File([new Uint8Array(bytes)],"patients.xlsx",{lastModified:new Date(2026,10,28,12).getTime()}),true);
+  return await client.request("patients");
+ },Array.from(xlsx));
+ assert.ok(imported.includes("000000001"));
+ assert.ok(imported.includes("Test Patient One"));
  step="search exact text ID";
  await page.locator("#search").fill("000000001");
  assert.equal(await page.locator("#patients tr").count(),1);
