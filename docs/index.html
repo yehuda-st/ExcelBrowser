@@ -228,11 +228,16 @@ $("printSchedule").addEventListener("click",printSchedule);
 
 $("diagnostics").addEventListener("click",async()=>{
  const diagnostics=connectionEvents;
- const payload=JSON.stringify({generatedAt:new Date().toISOString(),events:diagnostics},null,2);
+ const payload=JSON.stringify({generatedAt:new Date().toISOString(),origin:location.origin,online:navigator.onLine,events:diagnostics},null,2);
  try{await navigator.clipboard.writeText(payload);alert("האבחון הועתק ללוח ("+diagnostics.length+" אירועים).");}
  catch(e){prompt("העתק את האבחון:",payload);}
 });
 
+function recordFailure(event,err,stage){
+ const safeMessage=err?.code==="HTTP_ERROR"||err?.code==="NETWORK"||err?.code==="CSV_PARSE"||err?.code==="CSV_VALIDATION"?err.message:"Operation failed";
+ connectionEvents.push({at:new Date().toISOString(),event,stage:err?.stage||stage,code:err?.code||err?.name||"UNKNOWN",status:err?.status||null,message:safeMessage});
+ if(connectionEvents.length>100)connectionEvents.shift();
+}
 async function connectLocal(){
  const b=$("connect");if(busy||$("editor").open)return;
  b.disabled=true;serverConnected=false;
@@ -246,7 +251,7 @@ async function connectLocal(){
   render();
  }catch(err){
   $("mode").textContent="אין חיבור לשרת — "+(err.message||String(err));
-  connectionEvents.push({at:new Date().toISOString(),event:"connection-failed"});
+  recordFailure("connection-failed",err,"load");
  }finally{b.disabled=false;}
 }
 $("connect").addEventListener("click",connectLocal);
@@ -258,9 +263,10 @@ async function checkHeartbeat(){
  heartbeatRunning=true;
  try{
   const response=await fetch("/api/heartbeat",{cache:"no-store",headers:{"X-Discharge-Client":"1","X-Discharge-Tab":tabId},signal:AbortSignal.timeout(5000)});
-  if(!response.ok)throw Error("Heartbeat failed");
+  if(!response.ok)throw Object.assign(Error("Heartbeat failed"),{status:response.status});
   if(!serverConnected&&!busy&&!$("editor").open&&!$("connect").disabled)await connectLocal();
- }catch{
+ }catch(err){
+  recordFailure("heartbeat-failed",err,"heartbeat");
   if(serverConnected){
    serverConnected=false;
    $("mode").textContent="החיבור לשרת נותק — השמירה חסומה";
