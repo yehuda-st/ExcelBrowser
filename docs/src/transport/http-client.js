@@ -15,7 +15,7 @@ export function createHttpClient(fetcher=globalThis.fetch){
  async function response(path,options={}){
   let result;
   try { result=await fetcher("/api/"+path,{...options,cache:"no-store",headers:{"X-Discharge-Client":"1",...options.headers}}); } catch(e) { throw Object.assign(Error("Network failure: /api/"+path),{stage:path,code:"NETWORK",cause:e}); }
-  if(!result.ok){const detail=await result.text();const safe=/^[A-Za-z0-9 _:.()-]{1,160}$/.test(detail)?detail:"Response omitted";throw Object.assign(Error("Local server: "+result.status+" /api/"+path+" — "+safe),{stage:path,status:result.status,code:"HTTP_ERROR"});}
+  if(!result.ok){let detail="";try{detail=await result.text();}catch{}const safe=/^[A-Za-z0-9 _:.()-]{1,160}$/.test(detail)?detail:"Response omitted";throw Object.assign(Error("Local server: "+result.status+" /api/"+path+" — "+safe),{stage:path,status:result.status,code:"HTTP_ERROR"});}
   return result;
  }
  async function request(path,options={}){return (await response(path,options)).text();}
