@@ -77,6 +77,10 @@ jobs:
           try {
             node --test integration/windows-server.test.mjs 2>&1 | Tee-Object logs/integration.log
             $code = $LASTEXITCODE
+            if ($code -eq 0) {
+              node --test integration/batch-windows.test.mjs 2>&1 | Tee-Object -Append logs/integration.log
+              $code = $LASTEXITCODE
+            }
           } finally {
             if (!$proc.HasExited) { Stop-Process -Id $proc.Id -Force }
             Set-Acl $record $originalAcl
