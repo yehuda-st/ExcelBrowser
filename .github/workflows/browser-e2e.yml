@@ -26,6 +26,16 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           npx playwright install chromium
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Generate real XLSX fixture
+        shell: pwsh
+        run: |
+          python -m pip install openpyxl
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -c "import csv,openpyxl; w=openpyxl.Workbook(); s=w.active; [s.append(r) for r in csv.reader(open('integration/fixtures/prometheus-patients.csv',encoding='utf-8-sig'))]; w.save('server/ci-patients.xlsx')"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Run real browser integration
         shell: pwsh
         run: |
