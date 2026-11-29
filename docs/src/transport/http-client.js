@@ -38,13 +38,15 @@ export function createHttpClient(fetcher=globalThis.fetch){
   const headers={"X-Import-ID":id,"X-Import-Extension":ext,"Content-Type":"application/octet-stream"};
   const csv=await request("import",{method:"POST",headers,body:await file.arrayBuffer()});
   const records=await response("records");
-  const meta={name:file.name,modified:new Date(file.lastModified).toISOString(),temporary:!persist,records:metadata(records)};
+  const d=new Date(file.lastModified),pad=n=>String(n).padStart(2,"0");
+  const date=[d.getFullYear(),pad(d.getMonth()+1),pad(d.getDate())].join("-"),time=[pad(d.getHours()),pad(d.getMinutes()),pad(d.getSeconds())].join(":");
+  const stamp=(date+time).replace(/[-:]/g,"");
+  const meta={name:file.name,modified:date+" "+time,temporary:!persist,records:metadata(records)};
   const candidate=await build(csv,await records.text(),meta);
-  try { await request("import-commit",{method:"POST",headers:{"X-Import-ID":id,"X-Import-Persist":persist?"1":"0"}}); }
+  try { await request("import-commit",{method:"POST",headers:{"X-Import-ID":id,"X-Import-Persist":persist?"1":"0","X-Import-Modified":stamp}}); }
   catch(err){if(!persist||!await onSaveFailure(err))throw err;persist=false;}
   meta.temporary=!persist;
-  // Keep the selected census active even when the configured path is a fixed file.
-  temporary={csv,meta};
-  return candidate;
+  temporary=persist?null:{csv,meta};
+  return persist?load():candidate;
  }};
 }
