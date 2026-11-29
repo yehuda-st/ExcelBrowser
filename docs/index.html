@@ -283,7 +283,7 @@ if(localMode){
   const file=$("patientFile").files[0];$("patientFile").value="";if(!file||busy)return;
   const persist=confirm("לשמור עותק בתיקיית רשימות המטופלים? אישור = שמירה, ביטול = טעינה זמנית.");
   busy=true;$("connect").disabled=true;$("importPatients").disabled=true;
-  try{const {createLocalDataAdapter}=await import("./src/transport/local-data-adapter.js");const adapter=dischargeDataAdapter||createLocalDataAdapter();store=await adapter.importCensus(file,persist);dischargeDataAdapter=adapter;serverConnected=true;$("mode").textContent="מחובר לשרת המקומי";render();}
+  try{const {createLocalDataAdapter}=await import("./src/transport/local-data-adapter.js");const adapter=dischargeDataAdapter||createLocalDataAdapter();store=await adapter.importCensus(file,persist,err=>{recordFailure("import-save-failed",err,"import-commit");return confirm("השמירה לדיסק נכשלה: "+err.message+"\nהאם לטעון את הרשימה באופן זמני בכל זאת?");});dischargeDataAdapter=adapter;serverConnected=true;$("mode").textContent="מחובר לשרת המקומי";render();}
   catch(err){recordFailure("import-failed",err,"import");alert("טעינת הרשימה נכשלה: "+err.message);}
   finally{busy=false;$("connect").disabled=false;$("importPatients").disabled=false;}
  };
