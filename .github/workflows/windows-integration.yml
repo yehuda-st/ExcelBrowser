@@ -34,6 +34,11 @@ jobs:
           $deny = [System.Security.AccessControl.FileSystemRights]::WriteData -bor [System.Security.AccessControl.FileSystemRights]::Delete
           $acl.AddAccessRule([System.Security.AccessControl.FileSystemAccessRule]::new($identity,$deny,'Deny'))
           Set-Acl $record $acl
+          $parent = Split-Path $record
+          $originalParentAcl = Get-Acl $parent
+          $parentAcl = Get-Acl $parent
+          $parentAcl.AddAccessRule([System.Security.AccessControl.FileSystemAccessRule]::new($identity,[System.Security.AccessControl.FileSystemRights]::DeleteSubdirectoriesAndFiles,'Deny'))
+          Set-Acl $parent $parentAcl
           try {
             $probe = [System.IO.File]::Open($record,'Open','Write','ReadWrite')
             $probe.Dispose()
@@ -74,6 +79,7 @@ jobs:
           } finally {
             if (!$proc.HasExited) { Stop-Process -Id $proc.Id -Force }
             Set-Acl $record $originalAcl
+            Set-Acl $parent $originalParentAcl
           }
           exit $code
       - name: Upload diagnostic logs
