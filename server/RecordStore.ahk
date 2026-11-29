@@ -70,7 +70,6 @@ AppendRecord(file, payload) {
     lock := FileOpen(file ".lock", "a -rwd")
     if !IsObject(lock)
         return 409
-    temp := ""
     try {
         csv := FileRead(file, "UTF-8")
         rows := ParseRecordCsv(csv)
@@ -94,25 +93,26 @@ AppendRecord(file, payload) {
         }
         if latest !== String(expected)
             return 409
-        if csv != "" && SubStr(csv, -1) != Chr(10) && SubStr(csv, -1) != Chr(13)
-            csv .= Chr(13) Chr(10)
-        temp := file ".tmp." DllCall("GetCurrentProcessId", "UInt") "." A_TickCount
-        out := FileOpen(temp, "w", "UTF-8")
-        try {
-            out.Write(csv EncodeRecordRow(values))
-            if !DllCall("FlushFileBuffers", "Ptr", out.Handle)
-                throw OSError()
-        } finally {
-            out.Close()
-        }
-        ; Replace in the same directory only after the complete new file is flushed.
-        if !DllCall("MoveFileExW", "Str", temp, "Str", file, "UInt", 9)
-            throw OSError()
-        temp := ""
+        prefix := csv != "" && SubStr(csv, -1) != Chr(10) && SubStr(csv, -1) != Chr(13) ? Chr(13) Chr(10) : ""
+        AppendUtf8(file, prefix EncodeRecordRow(values))
         return 201
     } finally {
-        if temp != "" && FileExist(temp)
-            try FileDelete(temp)
         lock.Close()
+    }
+}
+
+AppendUtf8(file, text) {
+    ; FILE_APPEND_DATA only; OPEN_EXISTING; share read only.
+    h := DllCall("CreateFileW", "Str", file, "UInt", 4, "UInt", 1, "Ptr", 0, "UInt", 3, "UInt", 0x80, "Ptr", 0, "Ptr")
+    if h = -1
+        throw OSError()
+    try {
+        buf := Buffer(StrPut(text, "UTF-8"))
+        StrPut(text, buf, "UTF-8")
+        written := 0
+        if !DllCall("WriteFile", "Ptr", h, "Ptr", buf, "UInt", buf.Size - 1, "UInt*", &written, "Ptr", 0) || written != buf.Size - 1
+            throw OSError()
+    } finally {
+        DllCall("CloseHandle", "Ptr", h)
     }
 }
