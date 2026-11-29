@@ -25,6 +25,8 @@ LogDiagnostic("startup", "OK", "port=" port)
 lastHeartbeat := A_TickCount
 seenHeartbeat := false
 clients := Map()
+imports := Map()
+OnExit(CleanupImports)
 closeDeadline := 0
 SetTimer(CheckIdle, 1000)
 if StrLower(ReadUtf8Ini(config, "Server", "AutoOpenBrowser", "true")) = "true"
@@ -33,6 +35,16 @@ if StrLower(ReadUtf8Ini(config, "Server", "AutoOpenBrowser", "true")) = "true"
 HandleRequest(req, rsp) {
     rsp["Cache-Control"] := "no-store"
     rsp["X-Content-Type-Options"] := "nosniff"
+    if req.Verb = "POST" && req.AbsPath = "/api/import" {
+        Critical("On")
+        ImportCensus(req, rsp)
+        return
+    }
+    if req.Verb = "POST" && req.AbsPath = "/api/import-commit" {
+        Critical("On")
+        CommitCensus(req, rsp)
+        return
+    }
     if req.Verb = "POST" && req.AbsPath = "/api/shutdown" {
         ShutdownServer(req, rsp)
         return
@@ -338,7 +350,7 @@ ReadUtf8Ini(path, section, key, fallback := "") {
 LatestCensus(folder) {
     best := "", stamp := ""
     Loop Files folder "\*", "F" {
-        if SubStr(A_LoopFileName, 1, 2) = "~$" || !RegExMatch(A_LoopFileName, "i)\.(csv|xlsx|xls)$")
+        if SubStr(A_LoopFileName, 1, 2) = "~$" || SubStr(A_LoopFileName, 1, 1) = "." || !RegExMatch(A_LoopFileName, "i)\.(csv|xlsx|xls)$")
             continue
         if A_LoopFileTimeModified > stamp || (A_LoopFileTimeModified = stamp && A_LoopFileFullPath > best)
             best := A_LoopFileFullPath, stamp := A_LoopFileTimeModified
@@ -389,4 +401,91 @@ EncodeHeader(value) {
     Loop buf.Size - 1
         out .= Format("%{:02X}", NumGet(buf, A_Index - 1, "UChar"))
     return out
+}
+
+ImportAuthorized(req) {
+    global baseUrl
+    return req.Headers.Get("X-Discharge-Client", "") = "1"
+        && req.Headers.Get("Origin", "") = RTrim(baseUrl, "/")
+        && req.Headers.Get("Sec-Fetch-Site", "same-origin") != "cross-site"
+}
+
+ImportCensus(req, rsp) {
+    global imports
+    if !ImportAuthorized(req) {
+        rsp("Forbidden", 403)
+        return
+    }
+    id := req.Headers.Get("X-Import-ID", "")
+    ext := StrLower(req.Headers.Get("X-Import-Extension", ""))
+    if !RegExMatch(id, "^[a-f0-9-]{36}$") || !RegExMatch(ext, "^(csv|xlsx|xls)$") || !(req.Body is Buffer) || req.Body.Size > 10485760 || req.Body.Size = 0 {
+        rsp("Invalid import", 400)
+        return
+    }
+    file := A_Temp "\ExcelBrowser-" id "." ext
+    try {
+        if imports.Has(id) || FileExist(file)
+            throw Error("Duplicate import")
+        f := FileOpen(file, "w")
+        try f.RawWrite(req.Body)
+        finally f.Close()
+        imports[id] := file
+        csv := ReadCensus(file)
+        rsp["Content-Type"] := "text/csv"
+        rsp(csv)
+    } catch as err {
+        if imports.Has(id) {
+            try FileDelete(imports[id])
+            imports.Delete(id)
+        }
+        LogDiagnostic("import", "READ_ERROR", "type=" Type(err) " line=" err.Line)
+        rsp("Import read failed", 422)
+    }
+}
+
+CommitCensus(req, rsp) {
+    global imports, config
+    if !ImportAuthorized(req) {
+        rsp("Forbidden", 403)
+        return
+    }
+    id := req.Headers.Get("X-Import-ID", "")
+    if !imports.Has(id) {
+        rsp("Import not found", 404)
+        return
+    }
+    file := imports[id]
+    try {
+        if req.Headers.Get("X-Import-Persist", "") = "1" {
+            folder := ReadUtf8Ini(config, "Data", "PatientsFile", "")
+            if !RegExMatch(folder, "i)^(?:[A-Z]:\\|\\\\)")
+                folder := A_ScriptDir "\" folder
+            if !DirExist(folder)
+                throw Error("Persistence requires a census folder")
+            SplitPath(file, , , &ext)
+            dest := folder "\pat_list_" FormatTime(, "yyyyMMdd_HHmmss") "_" id "." ext
+            staged := folder "\." id ".tmp"
+            try {
+                FileCopy(file, staged, 0)
+                FileSetTime(A_Now, staged, "M")
+                FileMove(staged, dest, 0)
+            } finally {
+                if FileExist(staged)
+                    try FileDelete(staged)
+            }
+        }
+        rsp("OK")
+    } catch as err {
+        LogDiagnostic("import", "SAVE_ERROR", "type=" Type(err) " line=" err.Line)
+        rsp("Import save failed - configure a census folder", 503)
+    } finally {
+        try FileDelete(file)
+        imports.Delete(id)
+    }
+}
+
+CleanupImports(*) {
+    global imports
+    for id, file in imports
+        try FileDelete(file)
 }
