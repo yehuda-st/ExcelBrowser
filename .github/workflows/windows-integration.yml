@@ -75,6 +75,8 @@ jobs:
           $ahk = Join-Path $env:ProgramFiles 'AutoHotkey\v2\AutoHotkey64.exe'
           $proc = Start-Process $ahk -ArgumentList '/ErrorStdOut', 'server/launcher.ahk' -RedirectStandardOutput logs/ahk.stdout.log -RedirectStandardError logs/ahk.stderr.log -PassThru
           try {
+            node integration/node-file-probe.mjs 2>&1 | Tee-Object logs/node-file-probe.log
+            if ($LASTEXITCODE -ne 0) { throw 'Node file probe crashed' }
             node --test integration/windows-server.test.mjs 2>&1 | Tee-Object logs/integration.log
             $code = $LASTEXITCODE
             if ($code -eq 0) {
@@ -101,7 +103,7 @@ jobs:
           script: |
             const fs = require('fs');
             const title = 'Windows AHK integration failure';
-            const files = ['integration.log','ahk.stdout.log','ahk.stderr.log'];
+            const files = ['integration.log','node-file-probe.log','ahk.stdout.log','ahk.stderr.log'];
             const logs = files.map(name => {
               const path = 'logs/' + name;
               return '### ' + name + '\n~~~text\n' + (fs.existsSync(path) ? fs.readFileSync(path,'utf8').slice(-12000) : 'Log unavailable; inspect setup steps.') + '\n~~~';
