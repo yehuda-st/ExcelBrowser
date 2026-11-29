@@ -1,3 +1,4 @@
+import {xlsxToCsv} from "./xlsx.js";
 import {loadCsvStore} from "../core/csv-store.js";
 import {parseCsv,encodeCsvRow} from "./csv.js";
 import {parsePrometheusCensus} from "../core/prometheus-census.js";
@@ -35,8 +36,11 @@ export function createHttpClient(fetcher=globalThis.fetch){
  }
  return {request,load,clearTemporary(){temporary=null;},async importCensus(file,persist,onSaveFailure=()=>false){
   const id=crypto.randomUUID(),ext=file.name.split(".").at(-1).toLowerCase();
-  const headers={"X-Import-ID":id,"X-Import-Extension":ext,"Content-Type":"application/octet-stream"};
-  const csv=await request("import",{method:"POST",headers,body:await file.arrayBuffer()});
+  let body=await file.arrayBuffer();
+  if(ext==="xlsx"){try{body=new TextEncoder().encode(await xlsxToCsv(body));}catch(e){throw Error("XLSX parsing failed: "+e.message);}}
+  else if(ext!=="csv")throw Error("Only CSV and XLSX files are supported");
+  const headers={"X-Import-ID":id,"X-Import-Extension":"csv","Content-Type":"application/octet-stream"};
+  const csv=await request("import",{method:"POST",headers,body});
   const records=await response("records");
   const d=new Date(file.lastModified),pad=n=>String(n).padStart(2,"0");
   const date=[d.getFullYear(),pad(d.getMonth()+1),pad(d.getDate())].join("-"),time=[pad(d.getHours()),pad(d.getMinutes()),pad(d.getSeconds())].join(":");
