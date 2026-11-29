@@ -4,7 +4,7 @@ export function createLocalDataAdapter(client=createHttpClient()){
  let store=null;
  return {
  async load(onProgress=()=>{}){onProgress("CSV");store=await client.load();return store;},
- async importCensus(file,persist){store=await client.importCensus(file,persist);return store;},
+ async importCensus(file,persist,onSaveFailure){store=await client.importCensus(file,persist,onSaveFailure);return store;},
  async submit(record,admission){
  if(!store)throw Error("Load data before submitting");
  const previous=store.records.filter(r=>r.admissionId===admission.id).at(-1);
