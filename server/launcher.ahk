@@ -457,22 +457,28 @@ CommitCensus(req, rsp) {
     file := imports[id]
     try {
         if req.Headers.Get("X-Import-Persist", "") = "1" {
-            folder := ReadUtf8Ini(config, "Data", "PatientsFile", "")
-            if !RegExMatch(folder, "i)^(?:[A-Z]:\\|\\\\)")
-                folder := A_ScriptDir "\" folder
-            if !DirExist(folder) {
-                SplitPath(folder, , &parent)
-                folder := parent
-            }
+            dest := ReadUtf8Ini(config, "Data", "PatientsFile", "")
+            if dest = ""
+                throw Error("PatientsFile not configured")
+            if !RegExMatch(dest, "i)^(?:[A-Z]:\\|\\\\)")
+                dest := A_ScriptDir "\" dest
+            if DirExist(dest)
+                dest .= "\pat_list_" FormatTime(, "yyyyMMdd_HHmmss") "_" id ".csv"
+            if !RegExMatch(dest, "i)\.csv$")
+                throw Error("Persistent census must be CSV")
+            SplitPath(dest, , &folder)
             if !DirExist(folder)
                 throw Error("Destination folder does not exist")
-            SplitPath(file, , , &ext)
-            dest := folder "\pat_list_" FormatTime(, "yyyyMMdd_HHmmss") "_" id "." ext
+            stamp := req.Headers.Get("X-Import-Modified", "")
+            if !RegExMatch(stamp, "^\d{14}$")
+                throw Error("Invalid source timestamp")
             staged := folder "\." id ".tmp"
             try {
-                FileCopy(file, staged, 0)
-                FileSetTime(A_Now, staged, "M")
-                FileMove(staged, dest, 0)
+                csv := ReadCensus(file)
+                FileAppend(csv, staged, "UTF-8")
+                FileSetTime(stamp, staged, "M")
+                if !DllCall("MoveFileExW", "Str", staged, "Str", dest, "UInt", 9)
+                    throw OSError()
             } finally {
                 if FileExist(staged)
                     try FileDelete(staged)
