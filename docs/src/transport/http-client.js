@@ -33,15 +33,18 @@ export function createHttpClient(fetcher=globalThis.fetch){
   const patients=await response("patients");
   return build(await patients.text(),recordText,{...metadata(patients),modified:metadata(patients).modified||patients.headers?.get("X-Census-Date"),records:metadata(records)});
  }
- return {request,load,clearTemporary(){temporary=null;},async importCensus(file,persist){
+ return {request,load,clearTemporary(){temporary=null;},async importCensus(file,persist,onSaveFailure=()=>false){
   const id=crypto.randomUUID(),ext=file.name.split(".").at(-1).toLowerCase();
   const headers={"X-Import-ID":id,"X-Import-Extension":ext,"Content-Type":"application/octet-stream"};
   const csv=await request("import",{method:"POST",headers,body:await file.arrayBuffer()});
   const records=await response("records");
   const meta={name:file.name,modified:new Date(file.lastModified).toISOString(),temporary:!persist,records:metadata(records)};
   const candidate=await build(csv,await records.text(),meta);
-  await request("import-commit",{method:"POST",headers:{"X-Import-ID":id,"X-Import-Persist":persist?"1":"0"}});
-  temporary=persist?null:{csv,meta};
-  return persist?load():candidate;
+  try { await request("import-commit",{method:"POST",headers:{"X-Import-ID":id,"X-Import-Persist":persist?"1":"0"}}); }
+  catch(err){if(!persist||!await onSaveFailure(err))throw err;persist=false;}
+  meta.temporary=!persist;
+  // Keep the selected census active even when the configured path is a fixed file.
+  temporary={csv,meta};
+  return candidate;
  }};
 }
