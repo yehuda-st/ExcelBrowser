@@ -13,13 +13,16 @@ export function normalizeCensus(text,modifiedAt){
 }
 export function createHttpClient(fetcher=globalThis.fetch){
  async function response(path,options={}){
-  const result=await fetcher("/api/"+path,{...options,cache:"no-store",headers:{"X-Discharge-Client":"1",...options.headers}});
-  if(!result.ok)throw Error("Local server: "+result.status);
+  let result;
+  try { result=await fetcher("/api/"+path,{...options,cache:"no-store",headers:{"X-Discharge-Client":"1",...options.headers}}); } catch(e) { throw Object.assign(Error("Network failure: /api/"+path),{stage:path,code:"NETWORK",cause:e}); }
+  if(!result.ok){const detail=await result.text();const safe=/^[A-Za-z0-9 _:.()-]{1,160}$/.test(detail)?detail:"Response omitted";throw Object.assign(Error("Local server: "+result.status+" /api/"+path+" — "+safe),{stage:path,status:result.status,code:"HTTP_ERROR"});}
   return result;
  }
  async function request(path,options={}){return (await response(path,options)).text();}
  return {request,async load(){
   const [patients,records]=await Promise.all([response("patients"),request("records")]);
-  return loadCsvStore(normalizeCensus(await patients.text(),patients.headers?.get("X-Census-Date")),records);
+  let normalized;
+  try { normalized=normalizeCensus(await patients.text(),patients.headers?.get("X-Census-Date")); } catch(e) { throw Object.assign(Error("Patient census parsing failed"),{stage:"normalize-census",code:"CSV_PARSE"}); }
+  try { return loadCsvStore(normalized,records); } catch(e) { throw Object.assign(Error("CSV store validation failed"),{stage:"validate-store",code:"CSV_VALIDATION"}); }
  }};
 }
