@@ -451,7 +451,7 @@ ImportCensus(req, rsp) {
 }
 
 CommitCensus(req, rsp) {
-    global imports, config
+    global imports, config, dataSection
     if !ImportAuthorized(req) {
         rsp("Forbidden", 403)
         return
