@@ -94,12 +94,11 @@ jobs:
           Copy-Item docs dist/docs -Recurse
           git show HEAD:server/config.ini | Set-Content -Encoding utf8 dist/server/config.example.ini
           if ($LASTEXITCODE -ne 0) { throw 'Cannot recover original config template' }
-          Compress-Archive -Path dist/server,dist/docs -DestinationPath DischargeOrganizer.zip -Force
       - name: Upload portable distribution
         uses: actions/upload-artifact@v4
         with:
           name: DischargeOrganizer
-          path: DischargeOrganizer.zip
+          path: dist/
           if-no-files-found: error
       - name: Upload diagnostic logs
         if: always()
