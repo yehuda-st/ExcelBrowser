@@ -17,3 +17,17 @@ test("append, query, unchanged and distinct admissions",()=>{
 test("reject invalid batch before writing",()=>{
  for(const patients of [[p,p],[{...p,PatientID:1}],[{...p,DischargeDate:"2026-02-30"}]])assert.throws(()=>updateDischarges(csv,{signer:"x",patients}));
 });
+
+test("explicit blank cancels active discharge once and permits rescheduling",()=>{
+ const input={signer:"x",patients:[p]}, blank={signer:"x",patients:[{...p,DischargeDate:""}]};
+ assert.equal(updateDischarges(csv,blank).append,"");
+ const next=csv+updateDischarges(csv,input).append;
+ const cancel=updateDischarges(next,blank);
+ assert.equal(cancel.result.appended,1);
+ const history=next+cancel.append;
+ const latest=queryDischarges(history,input).patients[0].record;
+ assert.equal(latest.Cancelled,"1");assert.equal(latest.DischargeDate,"");
+ assert.equal(updateDischarges(history,blank).append,"");
+ assert.equal(updateDischarges(history,input).result.patients[0].record.Cancelled,"");
+ assert.throws(()=>updateDischarges(csv,{signer:"x",patients:[{PatientID:p.PatientID,AdmissionDate:p.AdmissionDate}]}));
+});
