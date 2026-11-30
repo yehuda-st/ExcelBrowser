@@ -25,19 +25,17 @@ Public Function UpdateDischarges(ByVal Patients As ListObject, _
     For Each r In Patients.ListRows
         d = r.Range.Cells(1, discharges).Value
         If IsError(d) Then Err.Raise 5, , "Invalid discharge date at row " & r.Index
-        If Len(Trim$(CStr(d))) > 0 Then
             id = r.Range.Cells(1, ids).Value2
             If VarType(id) <> vbString Then Err.Raise 5, , "Patient ID must be text at row " & r.Index
             If Len(Trim$(id)) = 0 Then Err.Raise 5, , "Empty patient ID at row " & r.Index
             item = "{""PatientID"":" & JsonString(CStr(id)) _
                 & ",""AdmissionDate"":" & JsonString(IsoDate(r.Range.Cells(1, admissions).Value)) _
-                & ",""DischargeDate"":" & JsonString(IsoDate(d))
+                & ",""DischargeDate"":" & JsonString(OptionalIsoDate(d))
             If names > 0 Then item = item & ",""PatientName"":" & JsonString(CStr(r.Range.Cells(1, names).Value2))
             If Right$(payload, 1) <> "[" Then payload = payload & ","
             payload = payload & item & "}"
-        End If
     Next r
-    If Right$(payload, 1) = "[" Then Err.Raise 5, , "No rows with discharge dates"
+    If Right$(payload, 1) = "[" Then Err.Raise 5, , "No patient rows"
     payload = payload & "]}"
     Set fso = CreateObject("Scripting.FileSystemObject")
     Set shell = CreateObject("WScript.Shell")
@@ -64,6 +62,11 @@ Failed:
     If Len(folder) > 0 Then fso.DeleteFolder folder, True
     On Error GoTo 0
     Err.Raise errNumber, "UpdateDischarges", errText
+End Function
+
+Private Function OptionalIsoDate(ByVal v As Variant) As String
+    If Len(Trim$(CStr(v))) = 0 Then Exit Function
+    OptionalIsoDate = IsoDate(v)
 End Function
 
 Private Function IsoDate(ByVal v As Variant) As String
