@@ -14,8 +14,9 @@ Public Function UpdateDischarges(ByVal Patients As ListObject, _
     Dim r As ListRow, id As Variant, d As Variant, item As String, payload As String
     Dim fso As Object, shell As Object, folder As String, inputPath As String
     Dim outputPath As String, errorPath As String, command As String, rc As Long
-    Dim errNumber As Long, errText As String
+    Dim errNumber As Long, errText As String, stage As String
     On Error GoTo Failed
+    stage = "Validate table"
     If Len(Trim$(Signer)) = 0 Then Err.Raise 5, , "Signer is required"
     ids = Patients.ListColumns(PatientIDColumn).Index
     admissions = Patients.ListColumns(AdmissionDateColumn).Index
@@ -37,6 +38,7 @@ Public Function UpdateDischarges(ByVal Patients As ListObject, _
     Next r
     If Right$(payload, 1) = "[" Then Err.Raise 5, , "No patient rows"
     payload = payload & "]}"
+    stage = "Prepare temporary files"
     Set fso = CreateObject("Scripting.FileSystemObject")
     Set shell = CreateObject("WScript.Shell")
     If Len(CliPath) = 0 Then CliPath = ThisWorkbook.Path & "\batch\cli.mjs"
@@ -46,18 +48,26 @@ Public Function UpdateDischarges(ByVal Patients As ListObject, _
     inputPath = fso.BuildPath(folder, "input.json")
     outputPath = fso.BuildPath(folder, "output.json")
     errorPath = fso.BuildPath(folder, "error.txt")
+    stage = "Write input JSON"
     WriteUtf8 inputPath, payload
     command = QuoteArg(NodeExe) & " " & QuoteArg(CliPath) & " update --input " & QuoteArg(inputPath)
     If DryRun Then command = command & " --dry-run"
-    command = command & " > " & QuoteArg(outputPath) & " 2> " & QuoteArg(errorPath)
-    rc = shell.Run(QuoteArg(Environ$("ComSpec")) & " /d /v:off /s /c """ & command & """", 0, True)
-    If rc <> 0 Then Err.Raise vbObjectError + 101, , "Batch failed (" & rc & "): " & ReadUtf8(errorPath)
+    command = command & " --output " & QuoteArg(outputPath) & " --error-output " & QuoteArg(errorPath)
+    stage = "Run Node directly"
+    rc = shell.Run(command, 0, True)
+    If rc <> 0 Then
+        errText = "Batch failed (" & rc & ")"
+        If fso.FileExists(errorPath) Then errText = errText & ": " & ReadUtf8(errorPath)
+        Err.Raise vbObjectError + 101, , errText
+    End If
+    stage = "Read output JSON"
     UpdateDischarges = ReadUtf8(outputPath)
+    stage = "Clean temporary files"
     fso.DeleteFolder folder, True
     Exit Function
 Failed:
     errNumber = Err.Number
-    errText = Err.Description
+    errText = stage & ": " & Err.Description
     On Error Resume Next
     If Len(folder) > 0 Then fso.DeleteFolder folder, True
     On Error GoTo 0
