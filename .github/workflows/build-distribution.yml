@@ -1,0 +1,64 @@
+name: Build EXE Distribution
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/build-distribution.yml'
+permissions:
+  contents: read
+  issues: write
+jobs:
+  distribution:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install AutoHotkey v2
+        shell: pwsh
+        run: |
+          choco install autohotkey --version=2.0.19 -y --no-progress
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Compile standalone EXE
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force logs | Out-Null
+          ./integration/build-exe.ps1 2>&1 | Tee-Object logs/build-exe.log
+      - name: Stage work distribution
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force dist/server | Out-Null
+          Copy-Item server/DischargeOrganizer.exe dist/server/
+          Copy-Item server/config.ini dist/server/
+          "[Profile]`r`nActive=work" | Set-Content -Encoding utf8 dist/server/profile.ini
+          Copy-Item docs dist/docs -Recurse
+          if ((Get-FileHash server/config.ini).Hash -ne (Get-FileHash dist/server/config.ini).Hash) { throw 'Config mismatch' }
+          $files = @(Get-ChildItem dist/server -File | Select-Object -ExpandProperty Name | Sort-Object)
+          if (($files -join ',') -ne 'config.ini,DischargeOrganizer.exe,profile.ini') { throw 'Unexpected server files' }
+          if (!(Test-Path dist/docs/index.html) -or (Test-Path dist/Pat_files)) { throw 'Invalid distribution layout' }
+      - name: Upload portable distribution
+        uses: actions/upload-artifact@v4
+        with:
+          name: DischargeOrganizer
+          path: dist/
+          if-no-files-found: error
+      - name: Upload build logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: distribution-logs
+          path: logs/
+          if-no-files-found: warn
+      - name: Report failure
+        if: failure() && (github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository)
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const title = 'EXE distribution build failure';
+            const log = fs.existsSync('logs/build-exe.log') ? fs.readFileSync('logs/build-exe.log','utf8').slice(-12000) : 'See workflow steps.';
+            const body = 'Run: ' + context.serverUrl + '/' + context.repo.owner + '/' + context.repo.repo + '/actions/runs/' + context.runId + '\nCommit: ' + context.sha + '\nLocations: .github/workflows/build-distribution.yml; integration/build-exe.ps1; server/launcher.ahk\n~~~text\n' + log + '\n~~~';
+            const issues = await github.paginate(github.rest.issues.listForRepo,{...context.repo,state:'open'});
+            const existing = issues.find(i => !i.pull_request && i.title === title);
+            if(existing) await github.rest.issues.createComment({...context.repo,issue_number:existing.number,body});
+            else await github.rest.issues.create({...context.repo,title,body});
