@@ -19,6 +19,11 @@ jobs:
         run: |
           choco install autohotkey --version=2.0.19 -y --no-progress
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Compile standalone EXE
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force logs | Out-Null
+          ./integration/build-exe.ps1 2>&1 | Tee-Object logs/build-exe.log
       - name: Run real server integration
         shell: pwsh
         run: |
@@ -72,8 +77,8 @@ jobs:
           DischargeRecordsFile=ci-records.csv
           '@ | Set-Content server/config.ini
           "[Profile]`nActive=test" | Set-Content server/profile.ini
-          $ahk = Join-Path $env:ProgramFiles 'AutoHotkey\v2\AutoHotkey64.exe'
-          $proc = Start-Process $ahk -ArgumentList '/ErrorStdOut', 'server/launcher.ahk' -RedirectStandardOutput logs/ahk.stdout.log -RedirectStandardError logs/ahk.stderr.log -PassThru
+          $exe = (Resolve-Path server/DischargeOrganizer.exe).Path
+          $proc = Start-Process $exe -RedirectStandardOutput logs/ahk.stdout.log -RedirectStandardError logs/ahk.stderr.log -PassThru
           try {
             node integration/node-file-probe.mjs 2>&1 | Tee-Object logs/node-file-probe.log
             if ($LASTEXITCODE -ne 0) { throw 'Node file probe crashed' }
@@ -94,7 +99,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: windows-integration-logs
-          path: logs/
+          path: |
+            logs/
+            server/server.log
           if-no-files-found: warn
       - name: Publish failure issue or update existing issue
         if: failure() && github.event.pull_request.head.repo.full_name == github.repository || failure() && github.event_name == 'workflow_dispatch'
@@ -103,7 +110,7 @@ jobs:
           script: |
             const fs = require('fs');
             const title = 'Windows AHK integration failure';
-            const files = ['integration.log','node-file-probe.log','ahk.stdout.log','ahk.stderr.log'];
+            const files = ['build-exe.log','integration.log','node-file-probe.log','ahk.stdout.log','ahk.stderr.log'];
             const logs = files.map(name => {
               const path = 'logs/' + name;
               return '### ' + name + '\n~~~text\n' + (fs.existsSync(path) ? fs.readFileSync(path,'utf8').slice(-12000) : 'Log unavailable; inspect setup steps.') + '\n~~~';
