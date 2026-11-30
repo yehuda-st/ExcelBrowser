@@ -85,21 +85,6 @@ jobs:
             if (!$proc.HasExited) { Stop-Process -Id $proc.Id -Force }
           }
           exit $code
-      - name: Package tested executable
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          New-Item -ItemType Directory -Force dist/server | Out-Null
-          Copy-Item server/DischargeOrganizer.exe dist/server/
-          Copy-Item docs dist/docs -Recurse
-          git show HEAD:server/config.ini | Set-Content -Encoding utf8 dist/server/config.example.ini
-          if ($LASTEXITCODE -ne 0) { throw 'Cannot recover original config template' }
-      - name: Upload portable distribution
-        uses: actions/upload-artifact@v4
-        with:
-          name: DischargeOrganizer
-          path: dist/
-          if-no-files-found: error
       - name: Upload diagnostic logs
         if: always()
         uses: actions/upload-artifact@v4
