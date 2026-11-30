@@ -7,7 +7,7 @@ function patients(input,update=false){
  if(!Array.isArray(input?.patients))throw Error("patients array required");
  const seen=new Set();
  for(const p of input.patients){
-  if(typeof p?.PatientID!=="string"||!p.PatientID.trim()||!date(p.AdmissionDate)||update&&!date(p.DischargeDate))throw Error("Invalid patient key or date");
+  if(typeof p?.PatientID!=="string"||!p.PatientID.trim()||!date(p.AdmissionDate)||update&&p.DischargeDate!==""&&!date(p.DischargeDate))throw Error("Invalid patient key or date");
   if(p.PatientName!==undefined&&typeof p.PatientName!=="string")throw Error("Invalid PatientName");
   if(seen.has(key(p)))throw Error("Duplicate patient key");seen.add(key(p));
  }
@@ -26,8 +26,9 @@ export function updateDischarges(csv,input,{now=new Date(),uuid=randomUUID}={}){
  const list=patients(input,true),map=index(csv),rows=[],results=[];
  for(const p of list){
   const old=map.get(key(p));
-  if(old&&old.DischargeDate===p.DischargeDate&&!["1","true","yes"].includes(old.Cancelled.toLowerCase())){results.push({...p,status:"unchanged",record:old});continue;}
-  const record={RecordID:uuid(),PatientID:p.PatientID,AdmissionDate:p.AdmissionDate,DischargeDate:p.DischargeDate,Cancelled:"",NoticeAt:"",Recipient:"",Messenger:"",Remarks:"",Signer:input.signer.trim(),SignedAt:now.toISOString(),PatientName:p.PatientName??old?.PatientName??"",Room:old?.Room??""};
+  const cancel=p.DischargeDate==="", active=old&&old.DischargeDate&&!["1","true","yes"].includes(old.Cancelled.toLowerCase());
+  if(cancel?!active:active&&old.DischargeDate===p.DischargeDate){results.push({...p,status:"unchanged",record:old});continue;}
+  const record={RecordID:uuid(),PatientID:p.PatientID,AdmissionDate:p.AdmissionDate,DischargeDate:p.DischargeDate,Cancelled:cancel?"1":"",NoticeAt:"",Recipient:"",Messenger:"",Remarks:"",Signer:input.signer.trim(),SignedAt:now.toISOString(),PatientName:p.PatientName??old?.PatientName??"",Room:old?.Room??""};
   rows.push(record);results.push({...p,status:"appended",record});
  }
  return {append:rows.length?(/\r$|\n$/.test(csv)?"":"\r\n")+rows.map(r=>encodeCsvRow(columns.map(c=>r[c]))).join(""):"",result:{appended:rows.length,unchanged:list.length-rows.length,patients:results}};
